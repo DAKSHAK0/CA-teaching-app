@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 import {
   defaultProfile,
@@ -91,6 +91,32 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     });
   }, [bootstrapped, state]);
 
+  const startAiSession = useCallback((mode: AiMode, chapterId: string) => {
+    const sessionId = `session-${mode}-${Date.now()}`;
+    const opening = buildAssistantOpening(mode, chapterId);
+
+    setState((current) => ({
+      ...current,
+      aiSessions: {
+        ...current.aiSessions,
+        [sessionId]: {
+          id: sessionId,
+          mode,
+          chapterId,
+          messages: [
+            {
+              id: `${sessionId}-opening`,
+              role: "assistant",
+              text: opening
+            }
+          ]
+        }
+      }
+    }));
+
+    return sessionId;
+  }, []);
+
   const value = useMemo<AppStoreContextValue>(
     () => ({
       ...state,
@@ -132,31 +158,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
         return attempt.id;
       },
-      startAiSession(mode, chapterId) {
-        const sessionId = `session-${mode}-${Date.now()}`;
-        const opening = buildAssistantOpening(mode, chapterId);
-
-        setState((current) => ({
-          ...current,
-          aiSessions: {
-            ...current.aiSessions,
-            [sessionId]: {
-              id: sessionId,
-              mode,
-              chapterId,
-              messages: [
-                {
-                  id: `${sessionId}-opening`,
-                  role: "assistant",
-                  text: opening
-                }
-              ]
-            }
-          }
-        }));
-
-        return sessionId;
-      },
+      startAiSession,
       async sendAiMessage(sessionId, prompt) {
         const trimmed = prompt.trim();
         if (!trimmed) {
@@ -223,7 +225,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         });
       }
     }),
-    [bootstrapped, state]
+    [bootstrapped, state, startAiSession]
   );
 
   return <AppStoreContext.Provider value={value}>{children}</AppStoreContext.Provider>;

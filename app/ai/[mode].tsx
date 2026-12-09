@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from "expo-router";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -19,32 +19,49 @@ import { AiMode } from "@/types/models";
 
 export default function AiModeScreen() {
   const params = useLocalSearchParams<{ mode: AiMode; chapterId?: string }>();
-  const { aiSessions, sendAiMessage, startAiSession } = useAppStore();
+  const { aiSessions, bootstrapped, sendAiMessage, startAiSession } = useAppStore();
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const activeSession = useRef<{ mode: AiMode; chapterId: string } | null>(null);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
 
+  const mode = params.mode === "viva" || params.mode === "doubt" || params.mode === "simplify"
+    ? params.mode
+    : undefined;
+  const chapter = typeof params.chapterId === "string" ? getChapterById(params.chapterId) : undefined;
+  const chapterId = chapter?.id;
+
   useEffect(() => {
-    if (!params.mode || !params.chapterId) {
+    if (!bootstrapped || !mode || !chapterId) {
+      activeSession.current = null;
+      setSessionId(null);
       return;
     }
 
-    const createdId = startAiSession(params.mode, params.chapterId);
-    setSessionId(createdId);
-  }, [params.chapterId, params.mode, startAiSession]);
+    if (activeSession.current?.mode === mode && activeSession.current.chapterId === chapterId) {
+      return;
+    }
 
-  const session = sessionId ? aiSessions[sessionId] : undefined;
-  const chapter = params.chapterId ? getChapterById(params.chapterId) : undefined;
+    const createdId = startAiSession(mode, chapterId);
+    activeSession.current = { mode, chapterId };
+    setSessionId(createdId);
+    setInput("");
+  }, [bootstrapped, chapterId, mode, startAiSession]);
+
+  const currentSession = sessionId ? aiSessions[sessionId] : undefined;
+  const session = currentSession?.mode === mode && currentSession?.chapterId === chapterId
+    ? currentSession
+    : undefined;
 
   async function handleSend() {
-    if (!sessionId || !input.trim()) {
+    if (!session || !input.trim()) {
       return;
     }
 
     setSending(true);
     const prompt = input;
     setInput("");
-    await sendAiMessage(sessionId, prompt);
+    await sendAiMessage(session.id, prompt);
     setSending(false);
   }
 
@@ -54,13 +71,15 @@ export default function AiModeScreen() {
         <Pressable onPress={() => router.back()}>
           <Text style={styles.back}>Back</Text>
         </Pressable>
-        <Text style={styles.mode}>{params.mode?.toUpperCase()}</Text>
+        <Text style={styles.mode}>{mode?.toUpperCase()}</Text>
       </View>
 
       <Text style={styles.title}>{chapter?.title}</Text>
       <Text style={styles.subtitle}>Context-aware demo session with local scripted intelligence.</Text>
 
-      {!session ? (
+      {!mode || !chapter ? (
+        <Text style={styles.subtitle}>Open an AI tool from a chapter to start a session.</Text>
+      ) : !session ? (
         <View style={styles.loading}>
           <ActivityIndicator color={colors.primary} />
         </View>
@@ -83,9 +102,9 @@ export default function AiModeScreen() {
               multiline
               onChangeText={setInput}
               placeholder={
-                params.mode === "viva"
+                mode === "viva"
                   ? "Speak your answer..."
-                  : params.mode === "doubt"
+                  : mode === "doubt"
                     ? "Ask your doubt..."
                     : "Paste the concept to simplify..."
               }
